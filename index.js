@@ -655,6 +655,26 @@ function cloudflareApiToken() {
   } catch { return null; }
 }
 
+// The host writes a detailed login.log under ~/.cloudflared/plugin-logs. Surface
+// the real failure (e.g. "Failed to fetch resource") in the UI instead of
+// leaving the user staring at a silent 8-minute wait.
+function loginLogTail(maxChars = 2000) {
+  try {
+    return readFileSync(path.join(LOG_DIR, 'login.log'), 'utf8').slice(-maxChars);
+  } catch { return ''; }
+}
+function loginErrorHint() {
+  const tail = loginLogTail(4000);
+  if (!tail) return '';
+  if (/Failed to write the certificate|Failed to fetch resource|Failed to fetch/i.test(tail)) {
+    return '浏览器授权后 cloudflared 抓取证书失败（Failed to fetch resource），cert.pem 没有写入。请在浏览器里下载证书文件，再用下方「导入证书」把内容粘贴进来即可完成登录。';
+  }
+  if (/Waiting for login/i.test(tail)) {
+    return 'cloudflared 仍在等待浏览器授权。若已点击授权却迟迟没有反应，多半是证书抓取失败——请在浏览器下载证书后使用「导入证书」。';
+  }
+  return '';
+}
+
 // Minimal HTTPS JSON caller using the bundled Node runtime (no curl dependency).
 function cfApi(pathname, { method = 'GET', apiToken, body } = {}) {
   return new Promise((resolve) => {
@@ -689,7 +709,7 @@ function cfApi(pathname, { method = 'GET', apiToken, body } = {}) {
 // Per user policy: only deleting a tunnel requires a second confirmation.
 // Every other operation (install/update/create/rename/start/stop/route/save/
 // exec) runs directly; the Agent tool follows the same rule.
-const WRITE_ACTIONS = new Set(['deleteTunnel']);
+const WRITE_ACTIONS = new Set(['deleteTunnel', 'logout']);
 
 // Named-tunnel commands need a login certificate (cert.pem); quick tunnels do not.
 // Without this guard cloudflared dumps a raw, confusing "Cannot determine default
@@ -699,7 +719,7 @@ const NEED_LOGIN_MSG = '尚未登录 Cloudflare：未找到 cert.pem。请先在
 const CERT_ERR_RE = /Cannot determine default origin certificate path|Error locating origin cert|didn't specify origincert|origincert path/i;
 
 const METHODS = [
-  'status', 'loginStatus', 'openLogin', 'latestVersion', 'install', 'installProgress', 'update',
+  'status', 'loginStatus', 'openLogin', 'importCert', 'loginWithToken', 'loginLog', 'logout', 'latestVersion', 'install', 'installProgress', 'update',
   'listTunnels', 'createTunnel', 'deleteTunnel', 'renameTunnel', 'routeDns',
   'startTunnel', 'startQuick', 'stopProcess', 'listProcesses', 'processLogs',
   'readConfig', 'saveConfig', 'openFolder', 'exec', 'getIngress', 'setIngress',
@@ -750,7 +770,7 @@ async function dispatch(method, rawArgs = {}) {
       const existing = managed.get(key);
       if (existing && !existing.killed) {
         const url = existing.url || '';
-        return ok({ url, output: existing.logs.slice(-4000), opened: !!url && openInBrowser(url), loggedIn: false });
+        return ok({ url, output: existing.logs.slice(-4000), opened: !!url && openInBrowser(url), loggedIn: false, hint: loginErrorHint() });
       }
       const logFile = path.join(LOG_DIR, 'login.log');
       try {
@@ -766,11 +786,102 @@ async function dispatch(method, rawArgs = {}) {
           output: entry.logs.slice(-4000) || '(waiting for browser authentication...)',
           opened,
           loggedIn: false,
+          log: entry.logs.slice(-4000),
+          hint: loginErrorHint(),
           message: url
             ? (opened ? '已打开登录页面，请在浏览器中完成授权。' : '请在浏览器中打开下面的链接完成授权。')
             : '已启动登录流程，但未捕获到登录链接，请稍后查看进程日志。',
         });
       } catch (err) { return fail('启动登录失败: ' + err.message); }
+    }
+    case 'importCert': {
+      // Browser authorization can succeed while cloudflared's own certificate
+      // fetch fails ("Failed to fetch resource"). Let the user paste the
+      // downloaded cert.pem here instead of waiting ~8 minutes per attempt.
+      const raw = t(args.cert).trim();
+      if (!raw) return fail('证书内容为空，请粘贴浏览器下载的 cert.pem 完整内容。');
+      const b64 = raw.split(/\r?\n/).map((s) => s.trim()).filter((s) => s && !/BEGIN|END/.test(s)).join('');
+      let info = null;
+      try {
+        let padded = b64.replace(/-/g, '+').replace(/_/g, '/');
+        while (padded.length % 4) padded += '=';
+        info = JSON.parse(Buffer.from(padded, 'base64').toString('utf8'));
+      } catch {}
+      if (!info || !info.apiToken || !info.accountID) {
+        return fail('证书内容无法识别：应能解出 apiToken 与 accountID。请确认粘贴的是浏览器下载的 cert.pem 全文（含 -----BEGIN CERTIFICATE----- 与结尾行）。');
+      }
+      try {
+        mkdirSync(CLOUDFLARED_CONFIG_DIR, { recursive: true });
+        const content = /-----BEGIN/.test(raw) ? raw : '-----BEGIN ARGO TUNNEL TOKEN-----\n' + b64 + '\n-----END ARGO TUNNEL TOKEN-----\n';
+        writeFileSync(CERT_PATH, content, { encoding: 'utf8', mode: 0o600 });
+        try { chmodSync(CERT_PATH, 0o600); } catch {}
+        return ok({ loggedIn: true, certPath: CERT_PATH });
+      } catch (err) { return fail('写入 cert.pem 失败: ' + err.message); }
+    }
+    case 'loginWithToken': {
+      // Build cert.pem from a user-supplied Cloudflare API token. cert.pem is
+      // just base64(JSON{apiToken, accountID, zoneID}); cloudflared reads the
+      // apiToken from it for all authenticated tunnel operations.
+      const token = t(args.apiToken).trim();
+      let accountID = t(args.accountID).trim();
+      let zoneID = t(args.zoneID).trim();
+      if (!token || !accountID) return fail('请填写 API Token 与 Account ID。');
+      // Account ID must be a 32-hex string, not an email address or account name.
+      // Users often paste the account name/email here; auto-resolve it via the API.
+      if (!/^[0-9a-fA-F]{32}$/.test(accountID)) {
+        const accts = await cfApi('/client/v4/accounts', { apiToken: token });
+        if (accts.ok && accts.json && accts.json.success && Array.isArray(accts.json.result) && accts.json.result.length) {
+          const match = accts.json.result.find((a) =>
+            a.id === accountID || (a.name && a.name.toLowerCase() === accountID.toLowerCase()));
+          accountID = (match || accts.json.result[0]).id;
+        } else {
+          return fail('Account ID 格式不正确（应为 32 位十六进制），且无法通过 API 自动解析，请到 Cloudflare 后台复制正确的 Account ID。');
+        }
+      }
+      // zoneID is optional for the API, but cloudflared requires a non-empty zoneID
+      // inside the ARGO TUNNEL TOKEN to decode the cert. Auto-pick the first zone.
+      if (!/^[0-9a-fA-F]{32}$/.test(zoneID)) {
+        const zones = await cfApi('/client/v4/zones?per_page=1', { apiToken: token });
+        if (zones.ok && zones.json && zones.json.success && Array.isArray(zones.json.result) && zones.json.result.length) {
+          zoneID = zones.json.result[0].id;
+        }
+      }
+      const check = await cfApi('/client/v4/user/tokens/verify', { apiToken: token });
+      if (!check.ok) return fail(check.error || '无法校验 API Token。');
+      if (check.status !== 200 || !check.json || !check.json.success) {
+        return fail('API Token 校验失败：' + ((check.json && check.json.errors && check.json.errors[0] && check.json.errors[0].message) || ('HTTP ' + check.status)));
+      }
+      const info = { apiToken: token, accountID };
+      if (zoneID) info.zoneID = zoneID;
+      const b64 = Buffer.from(JSON.stringify(info), 'utf8').toString('base64');
+      // cloudflared reads token blocks with the exact "ARGO TUNNEL TOKEN" PEM
+      // label. "CERTIFICATE" is treated as a legacy block and ignored, which
+      // makes `tunnel list` fail with "missing token in the certificate".
+      const content = '-----BEGIN ARGO TUNNEL TOKEN-----\n' + b64 + '\n-----END ARGO TUNNEL TOKEN-----\n';
+      try {
+        mkdirSync(CLOUDFLARED_CONFIG_DIR, { recursive: true });
+        writeFileSync(CERT_PATH, content, { encoding: 'utf8', mode: 0o600 });
+        try { chmodSync(CERT_PATH, 0o600); } catch {}
+      } catch (err) { return fail('写入 cert.pem 失败: ' + err.message); }
+      return ok({ loggedIn: true, certPath: CERT_PATH, verified: true, accountID, zoneID });
+    }
+    case 'loginLog':
+      return ok({ log: loginLogTail(), hint: loginErrorHint() });
+    case 'logout': {
+      // Remove the login certificate so the plugin returns to a logged-out
+      // state. Also stop any in-flight `tunnel login` process, otherwise its
+      // browser callback could write cert.pem straight back.
+      const login = managed.get('login');
+      if (login && !login.killed) {
+        try { login.proc.kill(); } catch {}
+        login.killed = true;
+        managed.delete('login');
+      }
+      let removed = false;
+      try {
+        if (existsSync(CERT_PATH)) { unlinkSync(CERT_PATH); removed = true; }
+      } catch (err) { return fail('删除 cert.pem 失败: ' + err.message); }
+      return ok({ loggedIn: false, removed });
     }
     case 'installProgress':
       return ok({ progress: installProgress });

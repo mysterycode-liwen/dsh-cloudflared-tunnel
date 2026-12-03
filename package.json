@@ -1,6 +1,6 @@
 {
-  "name": "@local/cloudflared-tunnel",
-  "version": "0.1.0",
+  "name": "@mysterycode-liwen/dsh-cloudflared-tunnel",
+  "version": "0.1.5",
   "description": "Manage cloudflared CLI and Cloudflare Tunnels from a polished DSH sidebar panel.",
   "type": "module",
   "main": "./index.js",
