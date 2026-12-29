@@ -667,10 +667,10 @@ function loginErrorHint() {
   const tail = loginLogTail(4000);
   if (!tail) return '';
   if (/Failed to write the certificate|Failed to fetch resource|Failed to fetch/i.test(tail)) {
-    return '浏览器授权后 cloudflared 抓取证书失败（Failed to fetch resource），cert.pem 没有写入。请在浏览器里下载证书文件，再用下方「导入证书」把内容粘贴进来即可完成登录。';
+    return '浏览器授权后 cloudflared 抓取证书失败（Failed to fetch resource），cert.pem 没有写入。请在浏览器里下载证书文件，再到「登录」页用「导入证书」把内容粘贴进来即可完成登录。';
   }
   if (/Waiting for login/i.test(tail)) {
-    return 'cloudflared 仍在等待浏览器授权。若已点击授权却迟迟没有反应，多半是证书抓取失败——请在浏览器下载证书后使用「导入证书」。';
+    return 'cloudflared 仍在等待浏览器授权。若已点击授权却迟迟没有反应，多半是证书抓取失败——请在浏览器下载证书后到「登录」页使用「导入证书」。';
   }
   return '';
 }
@@ -706,7 +706,7 @@ function cfApi(pathname, { method = 'GET', apiToken, body } = {}) {
   });
 }
 
-// Per user policy: only deleting a tunnel requires a second confirmation.
+// Per user policy: deleting a tunnel or logging out requires a second confirmation.
 // Every other operation (install/update/create/rename/start/stop/route/save/
 // exec) runs directly; the Agent tool follows the same rule.
 const WRITE_ACTIONS = new Set(['deleteTunnel', 'logout']);
@@ -715,7 +715,7 @@ const WRITE_ACTIONS = new Set(['deleteTunnel', 'logout']);
 // Without this guard cloudflared dumps a raw, confusing "Cannot determine default
 // origin certificate path" error. Fail early with an actionable Chinese message.
 const CERT_REQUIRED = new Set(['listTunnels', 'createTunnel', 'deleteTunnel', 'renameTunnel', 'routeDns', 'startTunnel', 'getIngress', 'setIngress']);
-const NEED_LOGIN_MSG = '尚未登录 Cloudflare：未找到 cert.pem。请先在「环境」页点击「打开登录页面」完成授权，再执行该操作。';
+const NEED_LOGIN_MSG = '尚未登录 Cloudflare：未找到 cert.pem。请先在「登录」页完成授权（浏览器登录、API Token、导入证书或从保险箱选择），再执行该操作。';
 const CERT_ERR_RE = /Cannot determine default origin certificate path|Error locating origin cert|didn't specify origincert|origincert path/i;
 
 const METHODS = [
@@ -1208,7 +1208,7 @@ async function readBody(req) {
 
 const CLOUDFLARED_TOOL = {
   name: 'cloudflared',
-  description: 'Manage this machine\'s cloudflared CLI and Cloudflare Tunnels: status, login, check/upgrade CLI, list/create/delete/rename tunnels, DNS routes, start/stop tunnel or quick tunnel, config.yml, and a safe argv command executor. Only deleting a tunnel (deleteTunnel) needs a second confirmation: the first call returns a confirmation token; repeat with args.confirmed=true and args.token to carry it out. Never bypass that confirmation.',
+  description: 'Manage this machine\'s cloudflared CLI and Cloudflare Tunnels: status, login, check/upgrade CLI, list/create/delete/rename tunnels, DNS routes, start/stop tunnel or quick tunnel, config.yml, and a safe argv command executor. Only deleting a tunnel (deleteTunnel) and logging out (logout) need a second confirmation: the first call returns a confirmation token; repeat with args.confirmed=true and args.token to carry it out. Never bypass that confirmation.',
   parameters: {
     type: 'object',
     properties: {
@@ -1218,7 +1218,7 @@ const CLOUDFLARED_TOOL = {
       },
       args: {
         type: 'object', additionalProperties: true,
-        description: 'Method arguments. Only deleteTunnel needs {token, confirmed:true} after the first call returns confirmationRequired. Common fields: name, id, domain, port, host, key, content, args, timeout.',
+        description: 'Method arguments. Only deleteTunnel and logout need {token, confirmed:true} after the first call returns confirmationRequired. Common fields: name, id, domain, port, host, key, content, args, timeout.',
       },
     },
     required: ['method'],
