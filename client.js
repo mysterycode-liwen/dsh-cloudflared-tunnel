@@ -359,8 +359,8 @@ window.__ModuleLoader__.load({
 
       // Install/upgrade downloads block on the host until finished. Start the
       // progress poll BEFORE the blocking call so live byte progress renders.
-      // Only the host can gate (currently only deleteTunnel); if it ever asks
-      // for confirmation we honour it, otherwise this is a single download.
+      // Only the host can gate (deleteTunnel, logout, destructive exec); if it
+      // ever asks for confirmation we honour it, otherwise this is a single download.
       const startDownload = useCallback(async (method) => {
         setProgress(null);
         installStartedAt.current = Date.now();
