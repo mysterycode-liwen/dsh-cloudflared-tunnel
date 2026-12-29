@@ -42,10 +42,9 @@ install_bundle target=<本目录绝对路径>
 
 ## 安全约定
 
-- **删除隧道**（`deleteTunnel`）与**登出**（`logout`）需要二次确认（带一次性 token、5 分钟有效、绑定操作与参数）；Agent 工具遵循同一规则。其余操作直接执行。
+- **删除隧道**（`deleteTunnel`）、**登出**（`logout`）以及 `exec` 中的破坏性子命令（`tunnel delete` / `logout` / `cleanup`）需要二次确认（带一次性 token、5 分钟有效、绑定操作与参数）；Agent 工具遵循同一规则，无法通过 `exec` 绕过。其余操作直接执行。
 - 所有命令都用 argv 数组 `spawn` 执行，不经过 shell；默认 30 秒超时、输出上限 1MB。
 - API / Tunnel 凭据保存在本地 `~/.cloudflared/cert.pem`（权限 600），不写入插件配置、不随代码分发；DSH 凭据保险箱只是可选读取来源，需用户授权本插件后才会填入内存中的输入框。
-- `exec` 执行器不经过二次确认门，请勿用它执行删除隧道、登出等破坏性命令。
 - 隧道进程由插件托管，可在 UI 中停止。
 
 ## 目录结构
