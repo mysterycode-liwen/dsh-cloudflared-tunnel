@@ -1,14 +1,25 @@
 {
   "name": "@mysterycode-liwen/dsh-cloudflared-tunnel",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Manage cloudflared CLI and Cloudflare Tunnels from a polished DSH sidebar panel.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mysterycode-liwen/dsh-cloudflared-tunnel.git"
+  },
+  "homepage": "https://github.com/mysterycode-liwen/dsh-cloudflared-tunnel#readme",
+  "bugs": {
+    "url": "https://github.com/mysterycode-liwen/dsh-cloudflared-tunnel/issues"
+  },
+  "keywords": ["dsh-plugin", "cloudflared", "cloudflare-tunnel", "tunnel", "network"],
   "type": "module",
   "main": "./index.js",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",
-    "./icon": "./icon.svg"
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
   },
   "files": [
     "index.js",
@@ -16,7 +27,9 @@
     "cordis.patch.yml",
     "locale/*.json",
     "docs",
-    "icon.svg"
+    "icon.svg",
+    "LICENSE",
+    "README.md"
   ],
   "dsh": {
     "client": {
