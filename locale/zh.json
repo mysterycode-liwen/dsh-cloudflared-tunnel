@@ -14,7 +14,6 @@
   "tab.quick": "快速隧道",
   "tab.config": "配置",
   "tab.cheatsheet": "命令速查",
-  "tab.about": "关于",
   "guide.title": "快速上手",
   "guide.install": "安装 CLI",
   "guide.login": "登录 Cloudflare",
