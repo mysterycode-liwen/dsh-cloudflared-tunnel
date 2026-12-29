@@ -15,8 +15,8 @@
 
 ## 安全约定
 
-- **删除隧道**（`deleteTunnel`）与**登出**（`logout`）需要二次确认：首次调用返回一次性 token（5 分钟有效、绑定操作与参数），重复调用时传入 `args.confirmed=true` 与 `args.token` 才执行；Agent 工具遵循同一规则。其余操作直接执行。
-- 命令执行使用 argv 数组（`spawn`），不经过 shell；默认 30 秒超时、输出上限 1MB。`exec` 执行器**不经过上述二次确认门**，请勿用它执行删除隧道、登出等破坏性命令。
+- **删除隧道**（`deleteTunnel`）、**登出**（`logout`）以及 `exec` 中的破坏性子命令（`tunnel delete` / `logout` / `cleanup`）需要二次确认：首次调用返回一次性 token（5 分钟有效、绑定操作与参数），重复调用时传入 `args.confirmed=true` 与 `args.token` 才执行；Agent 工具遵循同一规则，无法通过 `exec` 绕过。其余操作直接执行。
+- 命令执行使用 argv 数组（`spawn`），不经过 shell；默认 30 秒超时、输出上限 1MB。`exec` 中的破坏性子命令同样受上述确认门约束。
 - API Token / Tunnel 凭据保存在本地 `~/.cloudflared/cert.pem`（`ARGO TUNNEL TOKEN` 块，权限 600），不写入插件配置、不随代码分发。DSH 凭据保险箱是**可选读取来源**：用户授权本插件后，可在「登录」Tab 选择凭据把 Token 填入输入框，Token 仅留在内存、不写入日志或配置。
 - 隧道进程由插件托管，可在 UI 中停止；关闭 DSH 时进程随插件清理。
 
