@@ -706,10 +706,21 @@ function cfApi(pathname, { method = 'GET', apiToken, body } = {}) {
   });
 }
 
-// Per user policy: deleting a tunnel or logging out requires a second confirmation.
+// Per user policy: destructive operations require a second confirmation.
 // Every other operation (install/update/create/rename/start/stop/route/save/
-// exec) runs directly; the Agent tool follows the same rule.
+// read-only exec) runs directly; the Agent tool follows the same rule.
 const WRITE_ACTIONS = new Set(['deleteTunnel', 'logout']);
+
+// `exec` accepts raw cloudflared argv, so it must not become a bypass for
+// WRITE_ACTIONS. Detect destructive subcommands from the parsed argv (not a
+// loose substring of the raw line) and route them through the same gate.
+const DESTRUCTIVE_TUNNEL_SUBCOMMANDS = new Set(['delete', 'logout', 'cleanup']);
+function destructiveExecIntent(argv) {
+  const i = argv.findIndex((a) => a.toLowerCase() === 'tunnel');
+  if (i < 0) return null;
+  const sub = (argv[i + 1] || '').toLowerCase();
+  return DESTRUCTIVE_TUNNEL_SUBCOMMANDS.has(sub) ? sub : null;
+}
 
 // Named-tunnel commands need a login certificate (cert.pem); quick tunnels do not.
 // Without this guard cloudflared dumps a raw, confusing "Cannot determine default
@@ -1148,6 +1159,10 @@ async function dispatch(method, rawArgs = {}) {
       if (!raw) return fail('args is required');
       const argv = parseArgv(raw);
       if (!argv.length || argv[0].toLowerCase() === 'cloudflared') return fail('provide cloudflared subcommand arguments, e.g. "tunnel list"');
+      if (destructiveExecIntent(argv)) {
+        const g = confirmGate('exec', args);
+        if (g.need) return ok({ confirmationRequired: true, token: g.token, message: 'This action requires a second confirmation.' });
+      }
       // A named-tunnel command that needs a cert should give a friendly hint
       // unless the user explicitly supplied an origincert / TUNNEL_ORIGIN_CERT.
       const namedTunnel = /\btunnel\b/i.test(raw) && !/\btunnel\s+(--url|login)/i.test(raw)
@@ -1208,7 +1223,7 @@ async function readBody(req) {
 
 const CLOUDFLARED_TOOL = {
   name: 'cloudflared',
-  description: 'Manage this machine\'s cloudflared CLI and Cloudflare Tunnels: status, login, check/upgrade CLI, list/create/delete/rename tunnels, DNS routes, start/stop tunnel or quick tunnel, config.yml, and a safe argv command executor. Only deleting a tunnel (deleteTunnel) and logging out (logout) need a second confirmation: the first call returns a confirmation token; repeat with args.confirmed=true and args.token to carry it out. Never bypass that confirmation.',
+  description: 'Manage this machine\'s cloudflared CLI and Cloudflare Tunnels: status, login, check/upgrade CLI, list/create/delete/rename tunnels, DNS routes, start/stop tunnel or quick tunnel, config.yml, and a safe argv command executor. Deleting a tunnel (deleteTunnel), logging out (logout), and destructive subcommands inside exec (tunnel delete/logout/cleanup) need a second confirmation: the first call returns a confirmation token; repeat with args.confirmed=true and args.token to carry it out. Never bypass that confirmation, including via exec.',
   parameters: {
     type: 'object',
     properties: {
@@ -1218,7 +1233,7 @@ const CLOUDFLARED_TOOL = {
       },
       args: {
         type: 'object', additionalProperties: true,
-        description: 'Method arguments. Only deleteTunnel and logout need {token, confirmed:true} after the first call returns confirmationRequired. Common fields: name, id, domain, port, host, key, content, args, timeout.',
+        description: 'Method arguments. Destructive methods (deleteTunnel, logout, and exec with tunnel delete/logout/cleanup) need {token, confirmed:true} after the first call returns confirmationRequired. Common fields: name, id, domain, port, host, key, content, args, timeout.',
       },
     },
     required: ['method'],
