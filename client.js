@@ -1019,7 +1019,6 @@ window.__ModuleLoader__.load({
 .cf-brand-icon svg,.cf-tunnel-avatar svg{color:var(--cf-orange)}
 .cf-tabs{display:flex;gap:4px;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;border-bottom:1px solid var(--cf-border);padding-bottom:10px;flex:none;scrollbar-width:none}
 .cf-tabs::-webkit-scrollbar{display:none}
-.cf-tabs::-webkit-scrollbar{display:none}
 .cf-tab{
   position:relative;flex:none;white-space:nowrap;border:0;background:transparent;color:var(--cf-muted);
   padding:9px 15px;border-radius:10px;font-size:13px;cursor:pointer;
