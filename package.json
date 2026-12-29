@@ -1,6 +1,6 @@
 {
   "name": "@mysterycode-liwen/dsh-cloudflared-tunnel",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "Manage cloudflared CLI and Cloudflare Tunnels from a polished DSH sidebar panel.",
   "license": "MIT",
   "repository": {
